@@ -1,0 +1,7 @@
+{
+  "name": "ai15-pdf-rag-demo",
+  "private": true,
+  "dependencies": {
+    "onnxruntime-web": "1.22.0"
+  }
+}
