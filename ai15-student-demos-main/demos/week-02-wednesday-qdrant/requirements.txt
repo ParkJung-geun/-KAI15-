@@ -1,0 +1,2 @@
+-r ../week-02-tuesday-pdf-rag/requirements.txt
+qdrant-client==1.20.0
