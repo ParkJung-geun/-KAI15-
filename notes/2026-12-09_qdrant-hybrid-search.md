@@ -1,7 +1,6 @@
 # 2026-12-09 · Qdrant와 혼합 검색 정리
 
 수업 자료: <https://ai15-week2-monday-lesson.vercel.app/wednesday/>
-예제 코드: `demos/week-02-wednesday-qdrant`
 
 ## 전체 흐름
 
@@ -132,11 +131,3 @@ public_only = models.Filter(must=[on_page, public])
 
 청킹으로 잘 자르고 → BM25(키워드)와 벡터(의미)로 각각 찾고 → RRF로 합치고 → BGE로 정확하게 재정렬하고 → Qdrant payload 필터로 볼 수 있는 범위를 제한한다.
 
-## 실행 방법
-
-```powershell
-cd demos/week-02-wednesday-qdrant
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe examples\06_payload.py
-```
