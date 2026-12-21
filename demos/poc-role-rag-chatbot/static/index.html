@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>역할별 RAG 챗봇 PoC</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#1d2330; --muted:#667085; --line:#d9dee7; --ok:#1f7a4d; --hold:#b54708; --bg:#f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Malgun Gothic", system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:18px 24px; background:#fff; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; }
+  .mode { font-size:13px; color:var(--muted); }
+  main { max-width:1100px; margin:0 auto; padding:20px 24px 40px; display:grid; gap:16px; grid-template-columns: 1fr 1fr; }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; min-width:0; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .roles { display:flex; gap:8px; flex-wrap:wrap; }
+  .roles label { border:1px solid var(--line); border-radius:999px; padding:6px 14px; cursor:pointer; font-size:14px; }
+  .roles input { margin-right:6px; }
+  .row { display:flex; gap:8px; margin-top:12px; }
+  input[type=text] { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:15px; }
+  button { padding:10px 18px; border:0; border-radius:8px; background:#2f5bd3; color:#fff; font-size:15px; cursor:pointer; }
+  button:disabled { background:#9aa6c0; cursor:wait; }
+  pre { background:#0f1420; color:#d6e2ff; padding:12px; border-radius:8px; overflow:auto; max-height:320px; font-size:12.5px; margin:0; white-space:pre-wrap; word-break:break-all; }
+  .item { border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:10px; }
+  .item .head { font-weight:600; display:flex; justify-content:space-between; gap:8px; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:999px; }
+  .answered { background:#e7f6ee; color:var(--ok); }
+  .held { background:#fdf0e6; color:var(--hold); }
+  .muted { color:var(--muted); font-size:13px; }
+  .notice { padding:10px 12px; border-radius:8px; background:#fff8e6; border:1px solid #f1d78a; margin-bottom:10px; font-size:14px; }
+  .stats { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .stat b { display:block; font-size:18px; }
+  .empty { color:var(--muted); font-size:14px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>역할별 RAG 챗봇 PoC</h1>
+  <span class="mode" id="mode">모드 확인 중…</span>
+</header>
+
+<main>
+  <section class="wide">
+    <h2>1. 역할 선택과 질문</h2>
+    <div class="roles" role="radiogroup" aria-label="역할">
+      <label><input type="radio" name="role" value="employee" checked>일반 직원</label>
+      <label><input type="radio" name="role" value="hr">인사팀</label>
+      <label><input type="radio" name="role" value="guest">게스트</label>
+    </div>
+    <div class="row">
+      <input type="text" id="question" value="출장비랑 팀별 연봉표 알려줘" maxlength="500" aria-label="질문">
+      <button id="ask">질문하기</button>
+    </div>
+    <p class="muted">질문은 문서 열람 권한이 없는 역할에게도 그대로 분류에 쓰입니다. 권한 없는 문서 본문과 출처는 모델로 보내지 않습니다.</p>
+  </section>
+
+  <section>
+    <h2>2. 분류 투표 (OpenAI 3회)</h2>
+    <div id="votes" class="empty">아직 질문하지 않았습니다.</div>
+  </section>
+
+  <section>
+    <h2>3. 처리 요약</h2>
+    <div class="stats" id="stats"></div>
+    <p class="muted" id="stage"></p>
+  </section>
+
+  <section class="wide">
+    <h2>4. 최종 답변</h2>
+    <div id="final" class="empty">결과가 여기에 나옵니다.</div>
+  </section>
+
+  <section>
+    <h2>5. 1차 평가 JSON (Claude)</h2>
+    <pre id="eval1">-</pre>
+  </section>
+
+  <section>
+    <h2>6. 수정 후 평가 JSON (Claude)</h2>
+    <pre id="eval2">-</pre>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ROLE_LABEL = { employee: "일반 직원", hr: "인사팀", guest: "게스트" };
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function renderVotes(data) {
+  const box = $("votes");
+  box.replaceChildren();
+  box.className = "";
+  data.votes.forEach((v, i) => {
+    const raw = v.error ? { error: v.error } : v.raw;
+    box.append(el("div", "muted", `시도 ${i + 1}  →  조합 ${v.key === null ? "(무효)" : (v.key || "(없음)")}`));
+    box.append(el("pre", "", JSON.stringify(raw, null, 2)));
+  });
+  const tally = Object.entries(data.tally).map(([k, n]) => `${k}: ${n}표`).join(" · ") || "집계 없음";
+  box.append(el("p", "muted", `집계: ${tally}`));
+  box.append(el("p", "", data.selected ? `선택된 조합: ${data.selected}` : "선택된 조합 없음 (두 표 이상 없음)"));
+}
+
+function renderStats(data) {
+  const box = $("stats");
+  box.replaceChildren();
+  const t = data.trace || { calls: 0, seconds: 0, denied_leaks: 0, mocked: true };
+  const stats = [
+    ["모델 호출", t.calls + "회"],
+    ["응답 시간", t.seconds.toFixed(2) + "초"],
+    ["권한 없는 노출", t.denied_leaks + "건"],
+  ];
+  for (const [label, value] of stats) {
+    const cell = el("div", "stat", label);
+    cell.append(el("b", "", value));
+    box.append(cell);
+  }
+  $("stage").textContent = `단계: ${data.stage}${data.message ? " · " + data.message : ""}` +
+    (t.mocked ? " · 고정 응답 사용" : "");
+}
+
+function renderFinal(data) {
+  const box = $("final");
+  box.replaceChildren();
+  box.className = "";
+  if (data.message && (!data.items || data.items.length === 0)) {
+    box.append(el("div", "notice", data.message));
+    return;
+  }
+  if (data.stage === "no_permission") {
+    box.append(el("div", "notice", "요청한 항목을 이 역할로는 답변할 수 없습니다. 답변 생성과 평가를 건너뛰었습니다."));
+  }
+  for (const item of data.items || []) {
+    const card = el("div", "item");
+    const head = el("div", "head");
+    head.append(el("span", "", `${item.topic}. ${item.title}`));
+    head.append(el("span", "badge " + (item.status === "answered" ? "answered" : "held"),
+      item.status === "answered" ? "답변" : "보류"));
+    card.append(head);
+    if (item.status === "answered") {
+      card.append(el("p", "", item.answer));
+      card.append(el("p", "muted", `출처 ID: ${item.sources.join(", ")} · ${item.reason}`));
+    } else {
+      card.append(el("p", "muted", item.reason));
+    }
+    box.append(card);
+  }
+  if (!data.items || data.items.length === 0) box.append(el("p", "empty", "표시할 항목이 없습니다."));
+}
+
+function setEval(id, rows) {
+  $(id).textContent = rows && rows.length ? JSON.stringify({ evaluations: rows }, null, 2) : "(평가 없음)";
+}
+
+$("ask").addEventListener("click", async () => {
+  const button = $("ask");
+  const role = document.querySelector("input[name=role]:checked").value;
+  const question = $("question").value;
+  button.disabled = true;
+  button.textContent = "처리 중…";
+  try {
+    const res = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, question }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      $("final").textContent = data.error || "요청 실패";
+      return;
+    }
+    $("mode").textContent = `모드: ${data.mode} · 역할: ${ROLE_LABEL[role]}`;
+    renderVotes(data);
+    renderStats(data);
+    renderFinal(data);
+    setEval("eval1", data.evaluations.first);
+    setEval("eval2", data.evaluations.repair);
+  } catch (error) {
+    $("final").textContent = "서버에 연결하지 못했습니다: " + error;
+  } finally {
+    button.disabled = false;
+    button.textContent = "질문하기";
+  }
+});
+
+fetch("/api/health").then((r) => r.json()).then((d) => { $("mode").textContent = "모드: " + d.mode; });
+</script>
+</body>
+</html>
