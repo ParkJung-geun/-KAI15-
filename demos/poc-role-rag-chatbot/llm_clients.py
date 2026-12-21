@@ -146,7 +146,7 @@ def _claude_json(config: Config, system: str, user: str) -> dict:
 
 def _mock_classify(question: str) -> dict:
     topics = []
-    if any(word in question for word in ("출장", "정산", "경비")):
+    if any(word in question for word in ("출장", "정산", "경비", "식대", "식비", "교통비", "숙박", "영수증", "일당")):
         topics.append("A")
     if any(word in question for word in ("연봉", "급여", "팀별")):
         topics.append("B")

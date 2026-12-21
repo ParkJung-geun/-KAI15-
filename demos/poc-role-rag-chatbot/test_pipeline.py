@@ -63,6 +63,11 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(purposes, {"classify"})
         self.assertEqual(result["trace"]["calls"], 3)
 
+    def test_meal_allowance_question_is_answered_from_travel_doc(self):
+        result = run_question("식대는 얼마나 나와?", "employee", MOCK)
+        self.assertEqual(result["selected"], "A")
+        self.assertEqual({i["topic"]: i["status"] for i in result["items"]}, {"A": "answered"})
+
     def test_unclear_question_asks_for_rewrite(self):
         result = run_question("오늘 날씨 어때?", "hr", MOCK)
         self.assertEqual(result["stage"], "rewrite")
