@@ -1,0 +1,5 @@
+flowchart LR
+    A["GET /pokemon<br/>SQLite SELECT<br/>기본 4마리 조회"]
+    B["POST /pokemon<br/>SQLite INSERT<br/>이상해씨 등록 · 201"]
+    C["GET /pokemon<br/>SQLite SELECT<br/>등록 후 5마리"]
+    A --> B --> C

@@ -1,0 +1,8 @@
+flowchart LR
+    subgraph L["내 PC"]
+      B["브라우저"] -->|"127.0.0.1:8000"| S["로컬 FastAPI"]
+    end
+    subgraph R["클라우드 배포"]
+      G["GitHub에 push"] --> V["Vercel이 FastAPI 배포"]
+      P["옆자리 휴대폰"] -->|"공개 HTTPS 주소"| V
+    end
